@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SDN Dynamic Flow Rule Controller Simulator</title>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;700&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body class="dark-theme">
+    <div class="dashboard-container">
+        <!-- HEADER -->
+        <header class="main-header glass-panel">
+            <div class="header-logo">
+                <div class="logo-icon"></div>
+                <div class="logo-text">
+                    <h1>SDN Controller</h1>
+                    <span>Dynamic Flow Rule Installation Engine</span>
+                </div>
+            </div>
+            
+            <!-- Global Stats -->
+            <div class="header-stats">
+                <div class="stat-card">
+                    <span class="stat-label">Controller CPU</span>
+                    <span class="stat-value" id="cpu-stat">0.0%</span>
+                    <div class="stat-bar"><div class="stat-bar-fill" id="cpu-bar" style="width: 0%"></div></div>
+                </div>
+                <div class="stat-card">
+                    <span class="stat-label">Flow Rules Installed</span>
+                    <span class="stat-value" id="rules-stat">0</span>
+                </div>
+                <div class="stat-card">
+                    <span class="stat-label">Packet-In Rate</span>
+                    <span class="stat-value" id="packet-in-stat">0/s</span>
+                </div>
+                <div class="stat-card">
+                    <span class="stat-label">Avg. Latency</span>
+                    <span class="stat-value" id="latency-stat">0.0 ms</span>
+                </div>
+            </div>
+
+            <!-- Global Controls -->
+            <div class="global-controls">
+                <div class="control-group">
+                    <label for="speed-slider">Sim Speed</label>
+                    <input type="range" id="speed-slider" min="0.2" max="2" step="0.1" value="1">
+                    <span id="speed-val">1.0x</span>
+                </div>
+                <button id="btn-pause" class="btn btn-secondary">Pause</button>
+                <button id="btn-reset" class="btn btn-danger">Reset</button>
+            </div>
+        </header>
+
+        <!-- MAIN LAYOUT -->
+        <div class="main-grid">
+            <!-- LEFT COLUMN: TOPOLOGY -->
+            <div class="column-left glass-panel">
+                <div class="panel-header">
+                    <h2>Interactive Network Topology</h2>
+                    <div class="panel-actions">
+                        <span class="legend-item"><span class="legend-dot controller"></span>Controller</span>
+                        <span class="legend-item"><span class="legend-dot switch"></span>Switch</span>
+                        <span class="legend-item"><span class="legend-dot host"></span>Host</span>
+                    </div>
+                </div>
+                <div class="canvas-container">
+                    <canvas id="topology-canvas"></canvas>
+                    <div class="canvas-overlay-hints">
+                        <p>💡 <b>Tip:</b> Drag nodes to arrange. Click switches to inspect. Click switch links to fail/restore them.</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- RIGHT COLUMN: SWITCH FLOW TABLES -->
+            <div class="column-right glass-panel">
+                <div class="panel-header">
+                    <h2 id="inspector-title">Switch Flow Table Inspector</h2>
+                    <span class="badge" id="selected-switch-badge">No Switch Selected</span>
+                </div>
+                
+                <div class="switch-selector-placeholder" id="switch-placeholder-msg">
+                    <div class="placeholder-icon">🔍</div>
+                    <p>Click on any Switch (S1 - S5) in the topology to inspect its active Flow Table entries in real-time.</p>
+                </div>
+
+                <div class="inspector-content hidden" id="inspector-content">
+                    <div class="switch-stats-row">
+                        <div class="sub-stat">
+                            <span class="sub-stat-lbl">Flow Rules</span>
+                            <span class="sub-stat-val" id="sw-rules-count">0</span>
+                        </div>
+                        <div class="sub-stat">
+                            <span class="sub-stat-lbl">Packets Processed</span>
+                            <span class="sub-stat-val" id="sw-packets-count">0</span>
+                        </div>
+                        <div class="sub-stat">
+                            <span class="sub-stat-lbl">Buffer Occupancy</span>
+                            <span class="sub-stat-val" id="sw-buffer-count">0%</span>
+                        </div>
+                    </div>
+
+                    <div class="flow-table-wrapper">
+                        <table class="flow-table">
+                            <thead>
+                                <tr>
+                                    <th>Match Fields</th>
+                                    <th>Actions</th>
+                                    <th>Packets</th>
+                                    <th>Bytes</th>
+                                    <th>Timeout</th>
+                                </tr>
+                            </thead>
+                            <tbody id="flow-rules-body">
+                                <!-- Rules populated dynamically -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- BOTTOM GRID -->
+        <div class="bottom-grid">
+            <!-- LOGS CONSOLE -->
+            <div class="bottom-panel-left glass-panel">
+                <div class="panel-header">
+                    <h2>OpenFlow Protocol Messages (Control & Data Plane Logs)</h2>
+                    <div class="log-filters">
+                        <button class="filter-btn active" data-filter="all">All</button>
+                        <button class="filter-btn" data-filter="control">Control (OFPT)</button>
+                        <button class="filter-btn" data-filter="data">Data Plane</button>
+                        <button class="filter-btn" data-filter="alarm">Alarms</button>
+                        <button class="btn btn-icon-only" id="btn-clear-logs" title="Clear Logs">🗑️</button>
+                    </div>
+                </div>
+                <div class="console-wrapper">
+                    <div class="console-log" id="console-output">
+                        <!-- Log entries populated dynamically -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- SCENARIO & TRAFFIC PANEL -->
+            <div class="bottom-panel-right glass-panel">
+                <div class="tabs-header">
+                    <button class="tab-btn active" data-tab="scenarios">SDN Scenarios</button>
+                    <button class="tab-btn" data-tab="traffic">Traffic Generator</button>
+                </div>
+
+                <div class="tab-content" id="tab-scenarios">
+                    <div class="scenario-selector-row">
+                        <select id="scenario-select" class="form-select">
+                            <option value="reactive-routing">1. Reactive Flow Rule Installation (Default)</option>
+                            <option value="link-failure">2. Link Failure & Dynamic Routing</option>
+                            <option value="firewall">3. Security Firewall (Access Control)</option>
+                            <option value="load-balancing">4. Dynamic Load Balancing</option>
+                            <option value="ddos-mitigation">5. DDoS Detection & Dynamic Mitigation</option>
+                        </select>
+                        <button id="btn-trigger-scenario" class="btn btn-primary">Start Scenario</button>
+                    </div>
+
+                    <div class="scenario-info-card">
+                        <h3 id="scenario-title">Reactive Flow Rule Installation</h3>
+                        <p id="scenario-desc" class="scenario-text">
+                            Demonstrates standard OpenFlow 1.3 Reactive Flow Routing. When H1 sends a packet to H4, the switches have no matching rules. The ingress switch S1 triggers a PACKET_IN message to the controller. The controller computes the shortest path and pushes FLOW_MOD messages to install rules. Subsequent packets bypass the controller.
+                        </p>
+                        
+                        <div class="scenario-steps">
+                            <h4>How to execute & observe:</h4>
+                            <ul id="scenario-steps-list">
+                                <li>Click "Start Scenario" to automatically send a packet from H1 to H4.</li>
+                                <li>Observe the purple dashed lines showing control messages flowing from S1 to the Controller (Packet-In) and back (Flow-Mod).</li>
+                                <li>Note the new rules appearing in the Flow Table of S1, S2, and S4.</li>
+                                <li>Subsequent packets will flow as green dots directly along the switches without contacting the controller.</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="tab-content hidden" id="tab-traffic">
+                    <div class="traffic-generator-form">
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="traffic-src">Source Host</label>
+                                <select id="traffic-src" class="form-select">
+                                    <option value="H1">Host H1 (10.0.0.1)</option>
+                                    <option value="H2">Host H2 (10.0.0.2)</option>
+                                    <option value="H3">Host H3 (10.0.0.3)</option>
+                                    <option value="H4">Host H4 (10.0.0.4)</option>
+                                    <option value="H5">Host H5 (10.0.0.5)</option>
+                                    <option value="H6">Host H6 (10.0.0.6)</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="traffic-dst">Destination Host</label>
+                                <select id="traffic-dst" class="form-select">
+                                    <option value="H4" selected>Host H4 (10.0.0.4)</option>
+                                    <option value="H1">Host H1 (10.0.0.1)</option>
+                                    <option value="H2">Host H2 (10.0.0.2)</option>
+                                    <option value="H3">Host H3 (10.0.0.3)</option>
+                                    <option value="H5">Host H5 (10.0.0.5)</option>
+                                    <option value="H6">Host H6 (10.0.0.6)</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="traffic-proto">Protocol</label>
+                                <select id="traffic-proto" class="form-select">
+                                    <option value="ICMP">ICMP (Ping)</option>
+                                    <option value="TCP">TCP (HTTP/Web Traffic)</option>
+                                    <option value="UDP">UDP (Streaming/DNS)</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="traffic-rate">Transmission Mode</label>
+                                <select id="traffic-rate" class="form-select">
+                                    <option value="single">Single Packet</option>
+                                    <option value="continuous">Continuous Flow (2 packets/s)</option>
+                                    <option value="burst">High Rate Burst (10 packets/s)</option>
+                                    <option value="ddos">DDoS Attack Flood (50 packets/s)</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="form-actions-row">
+                            <button id="btn-send-traffic" class="btn btn-success w-100">Inject Traffic Flow</button>
+                            <button id="btn-stop-traffic" class="btn btn-secondary w-100 hidden">Stop All Traffic</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Alert Banner for DDoS / Failures -->
+    <div id="alert-banner" class="alert-banner hidden">
+        <span id="alert-message">ALERT: High Packet-In Storm Detected from Switch 3! Mitigating DDoS...</span>
+        <button id="btn-dismiss-alert">×</button>
+    </div>
+
+    <!-- Load main script as ES6 module -->
+    <script type="module" src="app.js"></script>
+</body>
+</html>
